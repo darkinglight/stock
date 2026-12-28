@@ -27,6 +27,7 @@ test_sources = [
 requires = [
     "akshare",
     "openpyxl",
+    "requests",
 ]
 test_requires = [
     "pytest",

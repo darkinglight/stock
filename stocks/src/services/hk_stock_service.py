@@ -1,10 +1,15 @@
 from typing import List, Optional, Callable
 import time
-from datetime import datetime
 from models.stock import Stock
 from database.connection import DatabaseConnectionManager
 from services.config_service import ConfigService
-import akshare as ak
+from services.http_client import get_json
+
+SINA_HK_CONNECT_URL = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHKStockData"
+SINA_HK_CONNECT_NODE = "hgt_hk"
+SINA_HK_CONNECT_PAGE_SIZE = 60
+SINA_HK_CONNECT_MAX_PAGES = 100
+SINA_HK_CONNECT_REFERER = "https://vip.stock.finance.sina.com.cn/mkt/#hgt_hk"
 
 
 class HkStockService:
@@ -205,65 +210,81 @@ class HkStockService:
             print("港股数据在1天内已更新，跳过刷新")
             return 0
 
-        try:
+        if progress_callback:
+            progress_callback(0, 1, "获取数据")
+
+        stocks = self.get_data_from_api()
+        if not stocks:
+            raise RuntimeError("港股通接口未返回任何数据")
+
+        if progress_callback:
+            progress_callback(1, 1, "获取数据")
+
+        updated_count = 0
+        total = len(stocks)
+        for i, stock in enumerate(stocks, 1):
+            if self._save_stock(stock):
+                updated_count += 1
+
             if progress_callback:
-                progress_callback(0, 1, "获取数据")
+                progress_callback(i, total, "保存数据")
 
-            stocks = self.get_data_from_api()
+        self.config_service.set_config(self.refresh_config_key, str(int(time.time())))
+        print(f"港股数据刷新完成，共更新 {updated_count} 只股票")
+        return updated_count
 
-            if progress_callback:
-                progress_callback(1, 1, "获取数据")
-
-            updated_count = 0
-            total = len(stocks)
-            for i, stock in enumerate(stocks, 1):
-                if self._save_stock(stock):
-                    updated_count += 1
-
-                if progress_callback:
-                    progress_callback(i, total, "保存数据")
-
-            self.config_service.set_config(self.refresh_config_key, str(int(time.time())))
-            print(f"港股数据刷新完成，共更新 {updated_count} 只股票")
-            return updated_count
-
-        except Exception as e:
-            print(f"刷新港股数据失败: {e}")
-            return 0
+    def _fetch_hk_connect_page(self, page: int):
+        return get_json(
+            SINA_HK_CONNECT_URL,
+            params={
+                "page": str(page),
+                "num": str(SINA_HK_CONNECT_PAGE_SIZE),
+                "sort": "symbol",
+                "asc": "1",
+                "node": SINA_HK_CONNECT_NODE,
+                "_s_r_a": "init",
+            },
+            headers={"Referer": SINA_HK_CONNECT_REFERER},
+        )
 
     def get_data_from_api(self) -> List[Stock]:
-        stocks = []
+        stocks_by_code = {}
 
-        try:
-            df = ak.stock_hk_ggt_components_em()
-            df = df[["代码", "名称", "最新价"]]
+        for page in range(1, SINA_HK_CONNECT_MAX_PAGES + 1):
+            rows = self._fetch_hk_connect_page(page)
+            if rows is None:
+                break
+            if not isinstance(rows, list):
+                raise ValueError(f"港股通接口返回格式异常: {type(rows).__name__}")
+            if not rows:
+                break
 
-            for index, row in df.iterrows():
-                code = row['代码']
-                name = row['名称']
-                price = row['最新价']
+            for row in rows:
+                code = str(row.get("symbol") or "").strip()
+                name = row.get("name")
+                if not code:
+                    continue
 
-                if price is not None and not isinstance(price, float):
-                    try:
-                        price = float(price)
-                    except:
-                        continue
+                try:
+                    price = float(row.get("lasttrade"))
+                except (TypeError, ValueError):
+                    continue
+                if price <= 0:
+                    continue
 
-                if price is not None:
-                    stock = Stock(
-                        code=code,
-                        name=name,
-                        market='h',
-                        price=price
-                    )
-                    stocks.append(stock)
+                stocks_by_code[code] = Stock(
+                    code=code,
+                    name=name,
+                    market="h",
+                    price=price,
+                )
 
-            print(f"从 API 获取了 {len(stocks)} 只港股数据")
-            return stocks
+            if len(rows) < SINA_HK_CONNECT_PAGE_SIZE:
+                break
 
-        except Exception as e:
-            print(f"获取港股数据失败: {e}")
-            return []
+        stocks = list(stocks_by_code.values())
+        print(f"从新浪港股通接口获取了 {len(stocks)} 只港股数据")
+        return stocks
 
 
 if __name__ == "__main__":

@@ -5,8 +5,9 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "akshare>=1.18.49",
+    "akshare>=1.20.98",
     "briefcase>=0.4.1",
+    "requests>=2.22.0",
 ]
 
 [[tool.uv.index]]

@@ -317,6 +317,10 @@ class AStockController:
             if self.task_running.get(task_name, False):
                 if self._loop:
                     self._loop.call_soon_threadsafe(self._update_ui_safe, task_name, "完成", 100)
+        except Exception as e:
+            print(f"任务 {task_name} 更新失败: {type(e).__name__}: {e}")
+            if self._loop:
+                self._loop.call_soon_threadsafe(self._update_ui_safe, task_name, "失败", 0)
         finally:
             self.task_running[task_name] = False
             if self._loop:
