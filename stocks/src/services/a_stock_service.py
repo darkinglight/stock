@@ -28,6 +28,7 @@ class AStockService:
         roe_yoy REAL,                    -- 单季度ROE同比变化（百分点）
         interest_debt_ratio REAL,        -- 有息负债率（有息负债/总资产，%）
         growth REAL,                     -- 内在增长率
+        dividend_rate REAL,              -- 股息率
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
@@ -130,6 +131,9 @@ class AStockService:
         
         # 创建股票表
         cursor.execute(self.SQL_CREATE_STOCK_TABLE)
+        columns = [row[1] for row in cursor.execute("PRAGMA table_info(stock)").fetchall()]
+        if 'dividend_rate' not in columns:
+            cursor.execute("ALTER TABLE stock ADD COLUMN dividend_rate REAL")
         
         # 兼容旧库：缺少列时自动补充
         cursor.execute("PRAGMA table_info(stock)")

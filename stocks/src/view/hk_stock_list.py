@@ -17,8 +17,8 @@ class HkStockListView(toga.Box):
         super().__init__(style=Pack(flex=1, direction=COLUMN))
 
         self.table = toga.Table(
-            headings=["ID", "代码", "名称", "价格", "PE", "PB", "资产负债率", "ROE"],
-            accessors=["id", "code", "name", "price", "pe", "pb", "assets_debt_ratio", "roe"],
+            headings=["ID", "代码", "名称", "增长率", "价格", "PE(TTM)", "PB(MRQ)", "资产负债率", "ROE", "分红率", "股息率TTM"],
+            accessors=["id", "code", "name", "growth", "price", "pe", "pb", "assets_debt_ratio", "roe", "bonus_rate", "dividend_rate"],
             data=self._build_data(self._stocks),
             on_select=self._on_select,
             style=Pack(flex=1),
@@ -38,11 +38,14 @@ class HkStockListView(toga.Box):
                 str(i),
                 s.code,
                 s.name or "",
+                self._fmt(s.growth),
                 self._fmt(s.price),
                 self._fmt(s.pe),
                 self._fmt(s.pb),
                 self._fmt(s.assets_debt_ratio),
                 self._fmt(s.roe),
+                self._fmt(s.bonus_rate),
+                self._fmt(s.dividend_rate),
             ))
         return rows
 
@@ -53,11 +56,14 @@ class HkStockListView(toga.Box):
                 getattr(row, 'id', ''),
                 getattr(row, 'code', ''),
                 getattr(row, 'name', ''),
+                getattr(row, 'growth', ''),
                 getattr(row, 'price', ''),
                 getattr(row, 'pe', ''),
                 getattr(row, 'pb', ''),
                 getattr(row, 'assets_debt_ratio', ''),
                 getattr(row, 'roe', ''),
+                getattr(row, 'bonus_rate', ''),
+                getattr(row, 'dividend_rate', ''),
             )
             self._on_select_handler(row_data)
 

@@ -41,7 +41,9 @@ HK_STOCK_DEFAULT_CONFIG = {
     'max_roe': 100,
     'max_assets_debt_ratio': 100,
     'min_net_asset_per_share': 0,
-    'min_basic_eps': 0
+    'min_basic_eps': 0,
+    'min_dividend_rate': None,
+    'max_dividend_rate': None
 }
 
 

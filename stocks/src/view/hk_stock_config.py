@@ -66,9 +66,21 @@ class HkStockConfigView(toga.Box):
         content_box.add(max_debt_label)
         content_box.add(self.max_debt_input)
         
+        dividend_label = toga.Label("股息率TTM范围(%):", style=Pack(margin_bottom=5))
+        dividend_box = toga.Box(style=Pack(direction=ROW, margin_bottom=15, align_items="center"))
+        self.min_dividend_input = toga.NumberInput(value=self._config.get('min_dividend_rate'), step=0.1, style=Pack(width=80))
+        dividend_box.add(self.min_dividend_input)
+        dividend_box.add(toga.Label(" < ", style=Pack(margin_left=5, margin_right=5)))
+        dividend_box.add(toga.Label("股息率", style=Pack(margin_right=5)))
+        dividend_box.add(toga.Label(" < ", style=Pack(margin_right=5)))
+        self.max_dividend_input = toga.NumberInput(value=self._config.get('max_dividend_rate'), step=0.1, style=Pack(width=80))
+        dividend_box.add(self.max_dividend_input)
+        content_box.add(dividend_label)
+        content_box.add(dividend_box)
+        
         sort_by_label = toga.Label("排序字段:", style=Pack(margin_bottom=5))
         self.sort_by_selection = toga.Selection(
-            items=['roe / pb', 'roe / pe', 'price', 'pe', 'pb', 'roe', 'assets_debt_ratio', 'net_asset_per_share', 'basic_eps'],
+            items=['roe / pb', 'roe / pe', 'growth', 'growth / pb', 'growth / pe', 'price', 'pe', 'pb', 'roe', 'bonus_rate', 'dividend_rate', 'assets_debt_ratio', 'net_asset_per_share', 'basic_eps'],
             value=self._config['sort_by'] or HK_STOCK_DEFAULT_CONFIG['sort_by'],
             style=Pack(margin_bottom=15)
         )
@@ -105,6 +117,8 @@ class HkStockConfigView(toga.Box):
         self._config['min_roe'] = float(self.min_roe_input.value) if self.min_roe_input.value is not None else None
         self._config['max_roe'] = float(self.max_roe_input.value) if self.max_roe_input.value is not None else None
         self._config['max_assets_debt_ratio'] = float(self.max_debt_input.value) if self.max_debt_input.value is not None else None
+        self._config['min_dividend_rate'] = float(self.min_dividend_input.value) if self.min_dividend_input.value is not None else None
+        self._config['max_dividend_rate'] = float(self.max_dividend_input.value) if self.max_dividend_input.value is not None else None
         self._config['sort_by'] = self.sort_by_selection.value
         self._config['sort_order'] = self.sort_order_selection.value
         

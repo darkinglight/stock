@@ -16,28 +16,61 @@ class HkStockService:
     """港股服务 - 处理港股数据，共用stock表，通过market='h'区分"""
 
     SQL_SAVE_STOCK = '''
-    INSERT INTO stock (code, name, market, price, pe, pb, net_asset_per_share, basic_eps, assets_debt_ratio, roe)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO stock (code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, dividend_rate, growth)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(code) DO UPDATE SET
         name=excluded.name,
         price=excluded.price,
         pe=excluded.pe,
         pb=excluded.pb,
+        bonus_rate=excluded.bonus_rate,
         net_asset_per_share=excluded.net_asset_per_share,
         basic_eps=excluded.basic_eps,
         assets_debt_ratio=excluded.assets_debt_ratio,
         roe=excluded.roe,
+        dividend_rate=excluded.dividend_rate,
+        growth=excluded.growth,
         updated_at=CURRENT_TIMESTAMP
     '''
 
-    SQL_GET_ALL_HK_STOCKS = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock WHERE market = ?'
+    SQL_GET_ALL_HK_STOCKS = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at, dividend_rate FROM stock WHERE market = ?'
 
-    SQL_GET_HK_STOCK_BY_CODE = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock WHERE code = ? AND market = ?'
+    SQL_GET_HK_STOCK_BY_CODE = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at, dividend_rate FROM stock WHERE code = ? AND market = ?'
 
     def __init__(self):
         self.db_manager = DatabaseConnectionManager()
         self.config_service = ConfigService()
         self.refresh_config_key = "hk_stock_last_refresh"
+        self._ensure_columns()
+
+    def _ensure_columns(self):
+        conn = self.db_manager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+        CREATE TABLE IF NOT EXISTS stock (
+            code TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            market TEXT NOT NULL,
+            price REAL,
+            pe REAL,
+            pb REAL,
+            bonus_rate REAL,
+            net_asset_per_share REAL,
+            basic_eps REAL,
+            assets_debt_ratio REAL,
+            roe REAL,
+            roe_stability REAL,
+            roe_trend REAL,
+            growth REAL,
+            dividend_rate REAL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+        ''')
+        columns = [row[1] for row in cursor.execute("PRAGMA table_info(stock)").fetchall()]
+        if 'dividend_rate' not in columns:
+            cursor.execute("ALTER TABLE stock ADD COLUMN dividend_rate REAL")
+        conn.commit()
 
     def __enter__(self):
         return self
@@ -62,7 +95,8 @@ class HkStockService:
             roe_trend=row[12],
             growth=row[13],
             created_at=row[14],
-            updated_at=row[15]
+            updated_at=row[15],
+            dividend_rate=row[16]
         )
 
     def _should_refresh(self, key: str, interval: int) -> bool:
@@ -83,17 +117,23 @@ class HkStockService:
             if existing_stock:
                 name = stock.name if stock.name is not None else existing_stock.name
                 price = stock.price if stock.price is not None else existing_stock.price
+                bonus_rate = stock.bonus_rate if stock.bonus_rate is not None else existing_stock.bonus_rate
+                dividend_rate = stock.dividend_rate if stock.dividend_rate is not None else existing_stock.dividend_rate
                 net_asset_per_share = stock.net_asset_per_share if stock.net_asset_per_share is not None else existing_stock.net_asset_per_share
                 basic_eps = stock.basic_eps if stock.basic_eps is not None else existing_stock.basic_eps
                 assets_debt_ratio = stock.assets_debt_ratio if stock.assets_debt_ratio is not None else existing_stock.assets_debt_ratio
                 roe = stock.roe if stock.roe is not None else existing_stock.roe
+                growth = stock.growth if stock.growth is not None else existing_stock.growth
             else:
                 name = stock.name
                 price = stock.price
+                bonus_rate = stock.bonus_rate
+                dividend_rate = stock.dividend_rate
                 net_asset_per_share = stock.net_asset_per_share
                 basic_eps = stock.basic_eps
                 assets_debt_ratio = stock.assets_debt_ratio
                 roe = stock.roe
+                growth = stock.growth
 
             pb = None
             if price is not None and net_asset_per_share is not None and net_asset_per_share != 0:
@@ -103,8 +143,18 @@ class HkStockService:
             if price is not None and basic_eps is not None and basic_eps != 0:
                 pe = price / basic_eps
 
+            if (roe is not None and roe > 0 and
+                bonus_rate is not None and
+                pb is not None and pb > 0 and
+                assets_debt_ratio is not None):
+                retention_growth = roe * (1 - bonus_rate / 100)
+                dividend_growth = roe * (bonus_rate / 100) / pb
+                debt_factor = 1 / (1 + assets_debt_ratio / 100)
+                growth = (retention_growth + dividend_growth) * debt_factor
+
             cursor.execute(self.SQL_SAVE_STOCK, (
-                stock.code, name, stock.market, price, pe, pb, net_asset_per_share, basic_eps, assets_debt_ratio, roe
+                stock.code, name, stock.market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps,
+                assets_debt_ratio, roe, dividend_rate, growth
             ))
 
             conn.commit()
@@ -149,7 +199,7 @@ class HkStockService:
             print(f"Failed to get all hk stocks: {e}")
             return []
 
-    def get_stocks_paginated(self, page: int = 1, page_size: int = 10, sort_by: str = 'roe / pb', sort_order: str = 'desc', min_pe: Optional[float] = None, max_pe: Optional[float] = None, min_pb: Optional[float] = None, max_pb: Optional[float] = None, min_roe: Optional[float] = None, max_roe: Optional[float] = None, max_assets_debt_ratio: Optional[float] = None) -> List[Stock]:
+    def get_stocks_paginated(self, page: int = 1, page_size: int = 10, sort_by: str = 'roe / pb', sort_order: str = 'desc', min_pe: Optional[float] = None, max_pe: Optional[float] = None, min_pb: Optional[float] = None, max_pb: Optional[float] = None, min_roe: Optional[float] = None, max_roe: Optional[float] = None, max_assets_debt_ratio: Optional[float] = None, min_dividend_rate: Optional[float] = None, max_dividend_rate: Optional[float] = None) -> List[Stock]:
         try:
             if not isinstance(page, int) or page < 1:
                 page = 1
@@ -182,9 +232,15 @@ class HkStockService:
             if max_assets_debt_ratio is not None:
                 where_conditions.append("assets_debt_ratio <= ?")
                 params.append(max_assets_debt_ratio)
+            if min_dividend_rate is not None:
+                where_conditions.append("dividend_rate >= ?")
+                params.append(min_dividend_rate)
+            if max_dividend_rate is not None:
+                where_conditions.append("dividend_rate <= ?")
+                params.append(max_dividend_rate)
 
             where_clause = " WHERE " + " AND ".join(where_conditions)
-            sql = f"SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock{where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
+            sql = f"SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at, dividend_rate FROM stock{where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
 
             params.extend([page_size, offset])
 

@@ -67,6 +67,8 @@ class AStockController:
             min_roe=config.get('min_roe'),
             max_roe=config.get('max_roe'),
             max_assets_debt_ratio=config.get('max_assets_debt_ratio'),
+            min_dividend_rate=config.get('min_dividend_rate'),
+            max_dividend_rate=config.get('max_dividend_rate'),
         )
         return stocks_data
     

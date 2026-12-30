@@ -47,3 +47,17 @@ def get_json(
         response = session.get(url, params=params, timeout=timeout)
         response.raise_for_status()
         return response.json()
+
+
+def get_text(
+    url: str,
+    params: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: Tuple[float, float] = DEFAULT_TIMEOUT,
+) -> str:
+    with _create_session() as session:
+        if headers:
+            session.headers.update(headers)
+        response = session.get(url, params=params, timeout=timeout)
+        response.raise_for_status()
+        return response.text

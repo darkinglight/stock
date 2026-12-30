@@ -12,6 +12,7 @@ class Stock:
     pe: Optional[float] = None  # 市盈率
     pb: Optional[float] = None  # 市净率
     bonus_rate: Optional[float] = None  # 分红率
+    dividend_rate: Optional[float] = None  # 股息率
     net_asset_per_share: Optional[float] = None  # 每股净资产
     basic_eps: Optional[float] = None  # 每股收益
     assets_debt_ratio: Optional[float] = None  # 资产负债率
