@@ -33,13 +33,14 @@ class StockDetailView(toga.Box):
         
         if financial_reports:
             history_table = toga.Table(
-                headings=["报告期", "ROE", "每股净资产", "每股收益", "资产负债率"],
+                headings=["报告期", "ROE", "每股净资产", "每股收益", "资产负债率", "有息负债率"],
                 data=[
                     (report.report_period if report.report_period else '-', 
                      report.roe if report.roe else '-', 
                      report.net_asset_per_share if report.net_asset_per_share else '-', 
                      report.basic_eps if report.basic_eps else '-', 
-                     report.assets_debt_ratio if report.assets_debt_ratio else '-')
+                     report.assets_debt_ratio if report.assets_debt_ratio else '-',
+                     report.interest_debt_ratio if report.interest_debt_ratio else '-')
                     for report in financial_reports
                 ],
                 style=Pack()

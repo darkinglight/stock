@@ -16,8 +16,8 @@ class StockListView(toga.Box):
         super().__init__(style=Pack(flex=1, direction=COLUMN))
 
         self.table = toga.Table(
-            headings=["ID", "代码", "名称", "增长率", "PE", "PB", "分红率", "资产负债率", "ROE", "ROE稳定性", "ROE趋势"],
-            accessors=["id", "code", "name", "growth", "pe", "pb", "bonus_rate", "assets_debt_ratio", "roe", "roe_stability", "roe_trend"],
+            headings=["ID", "代码", "名称", "增长率", "PE", "PB", "分红率", "资产负债率", "有息负债率", "ROE", "ROE稳定性", "ROE趋势", "ROE同比"],
+            accessors=["id", "code", "name", "growth", "pe", "pb", "bonus_rate", "assets_debt_ratio", "interest_debt_ratio", "roe", "roe_stability", "roe_trend", "roe_yoy"],
             data=self._build_data(self._stocks),
             on_select=self._on_select,
             style=Pack(flex=1),
@@ -42,9 +42,11 @@ class StockListView(toga.Box):
                 self._fmt(s.pb),
                 self._fmt(s.bonus_rate),
                 self._fmt(s.assets_debt_ratio),
+                self._fmt(s.interest_debt_ratio),
                 self._fmt(s.roe),
                 self._fmt(s.roe_stability),
                 self._fmt(s.roe_trend),
+                self._fmt(s.roe_yoy),
             ))
         return rows
 
@@ -62,9 +64,11 @@ class StockListView(toga.Box):
                 getattr(row, 'pb', ''),
                 getattr(row, 'bonus_rate', ''),
                 getattr(row, 'assets_debt_ratio', ''),
+                getattr(row, 'interest_debt_ratio', ''),
                 getattr(row, 'roe', ''),
                 getattr(row, 'roe_stability', ''),
                 getattr(row, 'roe_trend', ''),
+                getattr(row, 'roe_yoy', ''),
             )
             self._on_select_handler(row_data)
 

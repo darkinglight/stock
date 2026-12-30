@@ -25,6 +25,8 @@ class AStockService:
         roe REAL,                        -- 净资产收益率
         roe_stability REAL,              -- ROE稳定性得分
         roe_trend REAL,                  -- ROE趋势得分
+        roe_yoy REAL,                    -- 单季度ROE同比变化（百分点）
+        interest_debt_ratio REAL,        -- 有息负债率（有息负债/总资产，%）
         growth REAL,                     -- 内在增长率
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -32,8 +34,8 @@ class AStockService:
     '''
     
     SQL_SAVE_STOCK = '''
-    INSERT INTO stock (code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO stock (code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, roe_yoy, interest_debt_ratio, growth)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(code) DO UPDATE SET
         name=excluded.name,
         market=excluded.market,
@@ -47,15 +49,17 @@ class AStockService:
         roe=excluded.roe,
         roe_stability=excluded.roe_stability,
         roe_trend=excluded.roe_trend,
+        roe_yoy=excluded.roe_yoy,
+        interest_debt_ratio=excluded.interest_debt_ratio,
         growth=excluded.growth,
         updated_at=CURRENT_TIMESTAMP
     '''
     
-    SQL_GET_ALL_STOCKS = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock WHERE market IN (?, ?, ?)'
+    SQL_GET_ALL_STOCKS = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, roe_yoy, interest_debt_ratio, growth, created_at, updated_at FROM stock WHERE market IN (?, ?, ?)'
     
-    SQL_GET_STOCK_BY_CODE = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock WHERE code = ? AND market IN (?, ?, ?)'
+    SQL_GET_STOCK_BY_CODE = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, roe_yoy, interest_debt_ratio, growth, created_at, updated_at FROM stock WHERE code = ? AND market IN (?, ?, ?)'
     
-    SQL_GET_STOCKS_PAGINATED = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock WHERE market IN (?, ?, ?) AND assets_debt_ratio <= ? ORDER BY {order_by} {order_dir} LIMIT ? OFFSET ?'
+    SQL_GET_STOCKS_PAGINATED = 'SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, roe_yoy, interest_debt_ratio, growth, created_at, updated_at FROM stock WHERE market IN (?, ?, ?) AND assets_debt_ratio <= ? ORDER BY {order_by} {order_dir} LIMIT ? OFFSET ?'
     
     SQL_DROP_STOCK_TABLE = 'DROP TABLE IF EXISTS stock'
     
@@ -109,9 +113,11 @@ class AStockService:
             roe=row[10],
             roe_stability=row[11],
             roe_trend=row[12],
-            growth=row[13],
-            created_at=row[14],
-            updated_at=row[15]
+            roe_yoy=row[13],
+            interest_debt_ratio=row[14],
+            growth=row[15],
+            created_at=row[16],
+            updated_at=row[17]
         )
 
     def _init_tables(self):
@@ -124,6 +130,14 @@ class AStockService:
         
         # 创建股票表
         cursor.execute(self.SQL_CREATE_STOCK_TABLE)
+        
+        # 兼容旧库：缺少列时自动补充
+        cursor.execute("PRAGMA table_info(stock)")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        if 'roe_yoy' not in existing_columns:
+            cursor.execute("ALTER TABLE stock ADD COLUMN roe_yoy REAL")
+        if 'interest_debt_ratio' not in existing_columns:
+            cursor.execute("ALTER TABLE stock ADD COLUMN interest_debt_ratio REAL")
         
         conn.commit()
     
@@ -155,9 +169,9 @@ class AStockService:
             if existing_stock:
                 # 仅更新非空字段
                 for attr in ['name', 'market', 'price', 'net_asset_per_share', 
-                            'basic_eps', 'bonus_rate', 'assets_debt_ratio', 'roe', 'roe_stability', 'roe_trend']:
+                            'basic_eps', 'bonus_rate', 'assets_debt_ratio', 'roe', 'roe_stability', 'roe_trend', 'roe_yoy', 'interest_debt_ratio']:
                     value = getattr(stock, attr)
-                    if value:
+                    if value is not None:
                         setattr(existing_stock, attr, value)
             else:
                 # 如果不存在该 stock 记录，直接使用新 stock
@@ -187,7 +201,7 @@ class AStockService:
             cursor.execute(self.SQL_SAVE_STOCK, (
                 existing_stock.code, existing_stock.name, existing_stock.market, existing_stock.price,
                 existing_stock.pe, existing_stock.pb, existing_stock.bonus_rate, existing_stock.net_asset_per_share,
-                existing_stock.basic_eps, existing_stock.assets_debt_ratio, existing_stock.roe, existing_stock.roe_stability, existing_stock.roe_trend, existing_stock.growth
+                existing_stock.basic_eps, existing_stock.assets_debt_ratio, existing_stock.roe, existing_stock.roe_stability, existing_stock.roe_trend, existing_stock.roe_yoy, existing_stock.interest_debt_ratio, existing_stock.growth
             ))
             
             conn.commit()
@@ -241,7 +255,7 @@ class AStockService:
             print(f"Failed to get stock by code: {e}")
             return None
     
-    def get_stocks_paginated(self, page: int = 1, page_size: int = 10, sort_by: str = 'growth', sort_order: str = 'desc', max_debt_ratio: Optional[float] = None, min_pe: Optional[float] = None, max_pe: Optional[float] = None, min_pb: Optional[float] = None, max_pb: Optional[float] = None, min_roe: Optional[float] = None, max_roe: Optional[float] = None, min_bonus_rate: Optional[float] = None, max_bonus_rate: Optional[float] = None, min_roe_stability: Optional[float] = None, max_roe_stability: Optional[float] = None, min_roe_trend: Optional[float] = None, max_roe_trend: Optional[float] = None) -> List[Stock]:
+    def get_stocks_paginated(self, page: int = 1, page_size: int = 10, sort_by: str = 'growth', sort_order: str = 'desc', max_debt_ratio: Optional[float] = None, min_pe: Optional[float] = None, max_pe: Optional[float] = None, min_pb: Optional[float] = None, max_pb: Optional[float] = None, min_roe: Optional[float] = None, max_roe: Optional[float] = None, min_bonus_rate: Optional[float] = None, max_bonus_rate: Optional[float] = None, min_roe_stability: Optional[float] = None, max_roe_stability: Optional[float] = None, min_roe_trend: Optional[float] = None, max_roe_trend: Optional[float] = None, min_roe_yoy: Optional[float] = None, max_roe_yoy: Optional[float] = None, min_interest_debt_ratio: Optional[float] = None, max_interest_debt_ratio: Optional[float] = None) -> List[Stock]:
         """
         分页查询A股股票列表，支持按单个字段或两个字段计算结果排序
         :param page: 页码，默认1
@@ -261,6 +275,10 @@ class AStockService:
         :param max_roe_stability: 最大ROE稳定性，默认None
         :param min_roe_trend: 最小ROE趋势，默认None
         :param max_roe_trend: 最大ROE趋势，默认None
+        :param min_roe_yoy: 最小单季度ROE同比变化（百分点），默认None
+        :param max_roe_yoy: 最大单季度ROE同比变化（百分点），默认None
+        :param min_interest_debt_ratio: 最小有息负债率(%)，默认None
+        :param max_interest_debt_ratio: 最大有息负债率(%)，默认None
         :return: 股票列表
         """
         try:
@@ -330,9 +348,25 @@ class AStockService:
                 where_conditions.append("roe_trend <= ?")
                 params.append(max_roe_trend)
 
+            # 添加ROE同比过滤
+            if min_roe_yoy is not None:
+                where_conditions.append("roe_yoy >= ?")
+                params.append(min_roe_yoy)
+            if max_roe_yoy is not None:
+                where_conditions.append("roe_yoy <= ?")
+                params.append(max_roe_yoy)
+
+            # 添加有息负债率过滤
+            if min_interest_debt_ratio is not None:
+                where_conditions.append("interest_debt_ratio >= ?")
+                params.append(min_interest_debt_ratio)
+            if max_interest_debt_ratio is not None:
+                where_conditions.append("interest_debt_ratio <= ?")
+                params.append(max_interest_debt_ratio)
+
             # 构建SQL语句
             where_clause = " WHERE " + " AND ".join(where_conditions)
-            sql = f"SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, growth, created_at, updated_at FROM stock{where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
+            sql = f"SELECT code, name, market, price, pe, pb, bonus_rate, net_asset_per_share, basic_eps, assets_debt_ratio, roe, roe_stability, roe_trend, roe_yoy, interest_debt_ratio, growth, created_at, updated_at FROM stock{where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
 
             # 添加分页参数
             params.extend([page_size, offset])

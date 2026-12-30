@@ -13,3 +13,4 @@ class Financial:
     quarterly_eps: Optional[float] = None  # 季度每股收益
     operating_cash_flow_per_share: Optional[float] = None  # 每股经营现金流
     assets_debt_ratio: Optional[float] = None  # 资产负债率
+    interest_debt_ratio: Optional[float] = None  # 有息负债率（有息负债/总资产，%）

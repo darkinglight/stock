@@ -111,7 +111,11 @@ class AStockController:
             min_roe_stability=config.get('min_roe_stability'),
             max_roe_stability=config.get('max_roe_stability'),
             min_roe_trend=config.get('min_roe_trend'),
-            max_roe_trend=config.get('max_roe_trend')
+            max_roe_trend=config.get('max_roe_trend'),
+            min_roe_yoy=config.get('min_roe_yoy'),
+            max_roe_yoy=config.get('max_roe_yoy'),
+            min_interest_debt_ratio=config.get('min_interest_debt_ratio'),
+            max_interest_debt_ratio=config.get('max_interest_debt_ratio')
         )
         return stocks_data
     
@@ -186,13 +190,13 @@ class AStockController:
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "A股列表"
-        headers = ["序号", "代码", "名称", "增长率", "PE", "PB", "分红率", "资产负债率", "ROE", "ROE稳定性", "ROE趋势"]
+        headers = ["序号", "代码", "名称", "增长率", "PE", "PB", "分红率", "资产负债率", "有息负债率", "ROE", "ROE稳定性", "ROE趋势", "ROE同比"]
         ws.append(headers)
         for i, s in enumerate(stocks, 1):
             ws.append([
                 i, s.code, s.name,
                 s.growth, s.pe, s.pb, s.bonus_rate,
-                s.assets_debt_ratio, s.roe, s.roe_stability, s.roe_trend
+                s.assets_debt_ratio, s.interest_debt_ratio, s.roe, s.roe_stability, s.roe_trend, s.roe_yoy
             ])
         wb.save(path)
 

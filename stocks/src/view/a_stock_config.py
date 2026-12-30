@@ -111,10 +111,36 @@ class StockConfigView(toga.Box):
         content_box.add(roe_trend_label)
         content_box.add(roe_trend_box)
         
+        # ROE同比范围（单季度ROE同比变化，百分点）
+        roe_yoy_label = toga.Label("ROE同比范围(百分点):", style=Pack(margin_bottom=5))
+        roe_yoy_box = toga.Box(style=Pack(direction=ROW, margin_bottom=15, align_items="center"))
+        self.min_roe_yoy_input = toga.NumberInput(value=self._config['min_roe_yoy'] if self._config['min_roe_yoy'] is not None else A_STOCK_DEFAULT_CONFIG['min_roe_yoy'], step=0.1, style=Pack(width=80))
+        roe_yoy_box.add(self.min_roe_yoy_input)
+        roe_yoy_box.add(toga.Label(" < ", style=Pack(margin_left=5, margin_right=5)))
+        roe_yoy_box.add(toga.Label("ROE同比", style=Pack(margin_right=5)))
+        roe_yoy_box.add(toga.Label(" < ", style=Pack(margin_right=5)))
+        self.max_roe_yoy_input = toga.NumberInput(value=self._config['max_roe_yoy'] if self._config['max_roe_yoy'] is not None else A_STOCK_DEFAULT_CONFIG['max_roe_yoy'], step=0.1, style=Pack(width=80))
+        roe_yoy_box.add(self.max_roe_yoy_input)
+        content_box.add(roe_yoy_label)
+        content_box.add(roe_yoy_box)
+        
+        # 有息负债率范围(%)
+        interest_debt_label = toga.Label("有息负债率范围(%):", style=Pack(margin_bottom=5))
+        interest_debt_box = toga.Box(style=Pack(direction=ROW, margin_bottom=15, align_items="center"))
+        self.min_interest_debt_ratio_input = toga.NumberInput(value=self._config.get('min_interest_debt_ratio'), step=0.1, style=Pack(width=80))
+        interest_debt_box.add(self.min_interest_debt_ratio_input)
+        interest_debt_box.add(toga.Label(" < ", style=Pack(margin_left=5, margin_right=5)))
+        interest_debt_box.add(toga.Label("有息负债率", style=Pack(margin_right=5)))
+        interest_debt_box.add(toga.Label(" < ", style=Pack(margin_right=5)))
+        self.max_interest_debt_ratio_input = toga.NumberInput(value=self._config.get('max_interest_debt_ratio'), step=0.1, style=Pack(width=80))
+        interest_debt_box.add(self.max_interest_debt_ratio_input)
+        content_box.add(interest_debt_label)
+        content_box.add(interest_debt_box)
+        
         # 排序字段
         sort_by_label = toga.Label("排序字段:", style=Pack(margin_bottom=5))
         self.sort_by_selection = toga.Selection(
-            items=['growth', 'pe', 'pb', 'roe', 'bonus_rate', 'assets_debt_ratio', 'roe_stability', 'roe_trend', 'growth / pb', 'growth / pe'],
+            items=['growth', 'pe', 'pb', 'roe', 'bonus_rate', 'assets_debt_ratio', 'interest_debt_ratio', 'roe_stability', 'roe_trend', 'roe_yoy', 'growth / pb', 'growth / pe'],
             value=self._config['sort_by'] or A_STOCK_DEFAULT_CONFIG['sort_by'],
             style=Pack(margin_bottom=15)
         )
@@ -161,6 +187,10 @@ class StockConfigView(toga.Box):
         self._config['max_roe_stability'] = float(self.max_roe_stability_input.value) if self.max_roe_stability_input.value is not None else None
         self._config['min_roe_trend'] = float(self.min_roe_trend_input.value) if self.min_roe_trend_input.value is not None else None
         self._config['max_roe_trend'] = float(self.max_roe_trend_input.value) if self.max_roe_trend_input.value is not None else None
+        self._config['min_roe_yoy'] = float(self.min_roe_yoy_input.value) if self.min_roe_yoy_input.value is not None else None
+        self._config['max_roe_yoy'] = float(self.max_roe_yoy_input.value) if self.max_roe_yoy_input.value is not None else None
+        self._config['min_interest_debt_ratio'] = float(self.min_interest_debt_ratio_input.value) if self.min_interest_debt_ratio_input.value is not None else None
+        self._config['max_interest_debt_ratio'] = float(self.max_interest_debt_ratio_input.value) if self.max_interest_debt_ratio_input.value is not None else None
         self._config['sort_by'] = self.sort_by_selection.value
         self._config['sort_order'] = self.sort_order_selection.value
         

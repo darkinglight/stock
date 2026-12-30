@@ -1,3 +1,4 @@
+import math
 import statistics
 
 import akshare as ak
@@ -24,6 +25,7 @@ class AFinancialService:
         quarterly_eps REAL,              -- 季度每股收益
         operating_cash_flow_per_share REAL, -- 每股经营现金流
         assets_debt_ratio REAL,          -- 资产负债率
+        interest_debt_ratio REAL,        -- 有息负债率（有息负债/总资产，%）
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(code, report_period)
@@ -31,17 +33,28 @@ class AFinancialService:
     '''
     SQL_DELETE_FINANCIAL_DATA = 'DELETE FROM financial WHERE code = ?'
     SQL_INSERT_FINANCIAL_DATA = '''
-    INSERT INTO financial (code, report_period, roe, quarterly_roe, net_asset_per_share, basic_eps, quarterly_eps, operating_cash_flow_per_share, assets_debt_ratio) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO financial (code, report_period, roe, quarterly_roe, net_asset_per_share, basic_eps, quarterly_eps, operating_cash_flow_per_share, assets_debt_ratio, interest_debt_ratio) 
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     '''
     SQL_GET_UPDATED_CODES = 'SELECT DISTINCT code FROM financial WHERE updated_at LIKE ?'
     SQL_DROP_FINANCIAL_TABLE = 'DROP TABLE IF EXISTS financial'
     SQL_GET_FINANCIAL_DATA_BY_CODE = '''
-    SELECT code, report_period, roe, quarterly_roe, net_asset_per_share, basic_eps, quarterly_eps, operating_cash_flow_per_share, assets_debt_ratio
+    SELECT code, report_period, roe, quarterly_roe, net_asset_per_share, basic_eps, quarterly_eps, operating_cash_flow_per_share, assets_debt_ratio, interest_debt_ratio
     FROM financial 
     WHERE code = ? 
     ORDER BY report_period DESC
     '''
+    
+    # 有息负债构成科目（应付票据不计入）
+    INTEREST_DEBT_METRICS = [
+        'short_term_loans',
+        'payable_short_term_bonds',
+        'non_current_asset_due_year',
+        'long_term_loan',
+        'bonds_payable',
+        'lease_debt',
+        'long_term_payable_total',
+    ]
     
     def __init__(self):
         """
@@ -80,6 +93,12 @@ class AFinancialService:
         
         # 创建财务数据表
         cursor.execute(self.SQL_CREATE_FINANCIAL_TABLE)
+        
+        # 兼容旧库：缺少 interest_debt_ratio 列时自动补充
+        cursor.execute("PRAGMA table_info(financial)")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        if 'interest_debt_ratio' not in existing_columns:
+            cursor.execute("ALTER TABLE financial ADD COLUMN interest_debt_ratio REAL")
         
         # 创建索引
         try:
@@ -217,7 +236,64 @@ class AFinancialService:
         # 只返回最近12个季度的数据
         financial_list = financial_list[:12]
         
+        # 计算各报告期的有息负债率
+        interest_debt_ratios = self._get_interest_debt_ratios(symbol)
+        for financial in financial_list:
+            financial.interest_debt_ratio = interest_debt_ratios.get(financial.report_period)
+        
         return financial_list
+    
+    def _get_interest_debt_ratios(self, symbol: str) -> dict:
+        """
+        获取各报告期的有息负债率(%)
+        有息负债率 = 有息负债 / 总资产 × 100%
+        有息负债 = 短期借款 + 应付短期债券 + 一年内到期的非流动负债 + 长期借款 + 应付债券 + 租赁负债 + 长期应付款
+        :param symbol: 股票代码
+        :return: {报告期: 有息负债率} 字典
+        """
+        ratios = {}
+        try:
+            debt_df = ak.stock_financial_debt_new_ths(symbol=symbol)
+        except Exception as e:
+            print(f"获取股票 {symbol} 资产负债表数据失败: {e}")
+            return ratios
+        
+        if debt_df is None or debt_df.empty:
+            return ratios
+        
+        def to_float(value):
+            if value is None:
+                return None
+            try:
+                result = float(value)
+            except (TypeError, ValueError):
+                return None
+            if math.isnan(result):
+                return None
+            return result
+        
+        try:
+            for report_date, group in debt_df.groupby('report_date'):
+                values = {}
+                for metric_name, value in zip(group['metric_name'], group['value']):
+                    if metric_name in self.INTEREST_DEBT_METRICS or metric_name == 'assets_total':
+                        values[metric_name] = value
+                
+                total_assets = to_float(values.get('assets_total'))
+                if total_assets is None or total_assets <= 0:
+                    continue
+                
+                interest_debt = 0.0
+                for metric in self.INTEREST_DEBT_METRICS:
+                    value = to_float(values.get(metric))
+                    if value is not None:
+                        interest_debt += value
+                
+                ratios[str(report_date)] = interest_debt / total_assets * 100
+        except Exception as e:
+            print(f"计算股票 {symbol} 有息负债率失败: {e}")
+        
+        return ratios
     
     def save_financial_data(self, reports: List[Financial]) -> bool:
         """
@@ -242,7 +318,7 @@ class AFinancialService:
                 # 插入数据，包括roe、quarterly_roe、net_asset_per_share、basic_eps、quarterly_eps、operating_cash_flow_per_share、assets_debt_ratio
                 cursor.execute(
                     self.SQL_INSERT_FINANCIAL_DATA,
-                    (report.code, report.report_period, report.roe, report.quarterly_roe, report.net_asset_per_share, report.basic_eps, report.quarterly_eps, report.operating_cash_flow_per_share, report.assets_debt_ratio)
+                    (report.code, report.report_period, report.roe, report.quarterly_roe, report.net_asset_per_share, report.basic_eps, report.quarterly_eps, report.operating_cash_flow_per_share, report.assets_debt_ratio, report.interest_debt_ratio)
                 )
             
             conn.commit()
@@ -437,7 +513,8 @@ class AFinancialService:
                     basic_eps=row[5],
                     quarterly_eps=row[6],
                     operating_cash_flow_per_share=row[7],
-                    assets_debt_ratio=row[8]
+                    assets_debt_ratio=row[8],
+                    interest_debt_ratio=row[9]
                 )
                 reports.append(financial)
             
@@ -457,6 +534,7 @@ class AFinancialService:
         3. 每股收益 = 近4季度每股收益和 
         4. 资产负债率
         5. ROE稳定性得分
+        6. 单季度ROE同比变化（百分点）= 最新单季度ROE - 去年同期单季度ROE
         :param code: 股票代码
         :param reports: 财务报告列表
         """
@@ -509,6 +587,24 @@ class AFinancialService:
                             # 计算趋势得分（-100到100），正斜率为正分，负斜率为负分
                             roe_trend = min(100, max(-100, slope * 300))
                 
+                # 计算单季度ROE同比变化（百分点）：最新单季度ROE - 去年同期单季度ROE
+                roe_yoy = None
+                latest_report = next((r for r in reports if r.quarterly_roe is not None), None)
+                if latest_report is not None:
+                    try:
+                        latest_date = datetime.datetime.strptime(latest_report.report_period, '%Y-%m-%d')
+                        last_year_period = latest_date.replace(year=latest_date.year - 1).strftime('%Y-%m-%d')
+                    except (ValueError, AttributeError):
+                        last_year_period = None
+                    if last_year_period:
+                        last_year_report = next(
+                            (r for r in reports
+                             if r.report_period == last_year_period and r.quarterly_roe is not None),
+                            None
+                        )
+                        if last_year_report is not None:
+                            roe_yoy = latest_report.quarterly_roe - last_year_report.quarterly_roe
+                
                 # 计算EPS，逻辑同ROE
                 quarterly_eps_list = [r.quarterly_eps for r in reports if r.quarterly_eps]
                 annualized_eps = None
@@ -521,9 +617,11 @@ class AFinancialService:
                     roe=avg_roe,
                     roe_stability=roe_stability,
                     roe_trend=roe_trend,
+                    roe_yoy=roe_yoy,
                     net_asset_per_share=reports[0].net_asset_per_share,
                     basic_eps=annualized_eps,
-                    assets_debt_ratio=reports[0].assets_debt_ratio
+                    assets_debt_ratio=reports[0].assets_debt_ratio,
+                    interest_debt_ratio=reports[0].interest_debt_ratio
                 )
                 
                 # 保存更新
@@ -562,7 +660,8 @@ class AFinancialService:
                     basic_eps=row[5],
                     quarterly_eps=row[6],
                     operating_cash_flow_per_share=row[7],
-                    assets_debt_ratio=row[8]
+                    assets_debt_ratio=row[8],
+                    interest_debt_ratio=row[9]
                 )
                 reports.append(financial)
             
